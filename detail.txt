@@ -1,0 +1,188 @@
+# CRYPTOMARKET: FULL TECHNICAL SPECIFICATION & ARCHITECTURE BLUEPRINT
+
+This document serves as the complete technical reference for the Multi-Vendor Crypto E-Commerce Marketplace project. It is intended for software engineers, blockchain developers, and system architects.
+
+================================================================================
+1. EXECUTIVE PROJECT OVERVIEW
+================================================================================
+CryptoMarket is a decentralized multi-vendor marketplace that bridges traditional Web2 web applications with Web3 blockchain technology. 
+- Buyers can purchase physical or digital goods using Ethereum (ETH) via MetaMask.
+- Sellers act as autonomous vendors, managing their own stores, inventory, and receiving funds directly.
+- Platform owners (Admin) collect a 2% commission automatically routed on every transaction.
+- Relational data (Users, Products, Orders) is strictly stored in MySQL/MariaDB for high-speed indexing and zero-gas browsing.
+- Financial settlement and payment verification are strictly handled by a Solidity Smart Contract and a Node.js background listener, acting as an automated reconciliation layer.
+
+================================================================================
+2. COMPREHENSIVE TECHNOLOGY STACK
+================================================================================
+* FRONTEND: 
+  - Framework: React 18 (Bootstrapped with Vite)
+  - Web3 Integration: Ethers.js (v6) for signing payloads and provider connections.
+  - State & Routing: React Router DOM v6, native React Context API.
+  - UI/UX: Vanilla CSS utilizing modern CSS variables (Glassmorphism), Lucide React icons.
+* BACKEND: 
+  - Runtime: Node.js with Express.js framework.
+  - Security: JWT (JSON Web Tokens) Authentication, bcrypt password hashing.
+  - File Handling: Multer (DiskStorage engine) for multipart/form-data image uploads.
+  - Blockchain Bridge: Ethers.js WebSocket/Polling listeners.
+* DATABASE: MariaDB 10.4+ / MySQL 8.0+ (InnoDB engine for ACID compliance).
+* BLOCKCHAIN: 
+  - Smart Contracts: Solidity ^0.8.21.
+  - Development Framework: Truffle Suite.
+  - Simulation: Ganache (Local RPC on port 8545).
+
+================================================================================
+3. PROJECT FOLDER TREE & CRITICAL FILE DESCRIPTIONS
+================================================================================
+Root/
+|-- backend/
+|   |-- blockchain/
+|   |   \-- blockchainService.js -> The critical daemon that syncs on-chain events to off-chain DB.
+|   |-- config/
+|   |   \-- db.js -> MariaDB/MySQL connection pool configuration using mysql2/promise.
+|   |-- middleware/
+|   |   \-- authMiddleware.js -> JWT extraction, validation, and Role-Based Access Control (RBAC).
+|   |-- routes/
+|   |   |-- admin.js -> Moderation endpoints (Seller approval, global metrics).
+|   |   |-- auth.js -> Identity layer (Registration, Authentication).
+|   |   |-- orders.js -> Checkout payload generation and history fetching.
+|   |   |-- products.js -> Publicly accessible catalog and category resolution.
+|   |   \-- seller.js -> Vendor-specific CRUD and wallet linking.
+|   |-- uploads/ -> Disk storage for Multer processed binary images.
+|   |-- index.js -> Express HTTP server initialization and route binding.
+|   \-- CryptoMarketPayment.json -> The compiled ABI (Application Binary Interface).
+|
+|-- frontend/
+|   |-- src/
+|   |   |-- context/
+|   |   |   |-- AuthContext.jsx -> Global authentication token and role propagation.
+|   |   |   \-- CartContext.jsx -> LocalStorage-backed shopping cart logic.
+|   |   |-- pages/
+|   |   |   |-- Admin/ -> Governance dashboards.
+|   |   |   |-- Buyer/ -> Discovery, checkout, and verification tracking.
+|   |   |   \-- Seller/ -> Inventory management and financial routing setup.
+|   |   |-- index.css -> Centralized design system tokens.
+|   |   \-- main.jsx -> Application mount point.
+|   \-- .env -> Client-side environment variables (VITE_CONTRACT_ADDRESS).
+|
+|-- contracts/
+|   |-- contracts/
+|   |   \-- CryptoMarketPayment.sol -> The core routing smart contract.
+|   |-- migrations/
+|   |   \-- 1_deploy_contract.js -> Truffle deterministic deployment logic.
+|   \-- truffle-config.js -> Compiler target versions and network definitions.
+|
+|-- database/
+|   |-- bootstrap.sql -> DDL statements for schema generation.
+|   \-- seed.sql -> DML statements for testing data population.
+|
+\-- REPORT.md, UML_DICTIONARY.md, detail.txt -> Project Documentation.
+
+================================================================================
+4. DATABASE SCHEMA & CRITICAL RELATIONSHIPS (ERD LOGIC)
+================================================================================
+The relational model enforces strict referential integrity via Foreign Keys and ON DELETE constraints.
+
+- USERS (1) -> (1) SELLER_PROFILES: 
+  * FK: seller_profiles.user_id references users.id ON DELETE CASCADE.
+- USERS (1) -> (1) ADMIN_PROFILES: 
+  * FK: admin_profiles.user_id references users.id ON DELETE CASCADE.
+- SELLER_PROFILES (1) -> (*) PRODUCTS: 
+  * FK: products.seller_id references users.id. 
+  * Note: Products are usually 'soft-deleted' (is_active=false) to preserve order history rather than cascaded.
+- PRODUCTS (1) -> (*) PRODUCT_IMAGES: 
+  * FK: product_images.product_id references products.id ON DELETE CASCADE.
+- BUYERS (1) -> (*) ORDERS: 
+  * FK: orders.buyer_id references users.id.
+- ORDERS (1) -> (*) ORDER_ITEMS: 
+  * FK: order_items.order_id references orders.id ON DELETE CASCADE.
+- ORDERS (1) -> (1) PAYMENTS: 
+  * FK: payments.order_id references orders.id. Represents the cryptographic receipt.
+
+================================================================================
+5. SMART CONTRACT SECURITY & MATH LOGIC
+================================================================================
+Contract: `CryptoMarketPayment.sol`
+Function: `payForOrder(uint256 orderId, address payable seller, address payable feeAddress)`
+
+Security Implementations:
+1.  **Zero-Storage Balances:** The contract acts as a router, not a vault. It holds 0 ETH.
+2.  **Pull over Push (Modified):** While standard patterns suggest pull payments, our implementation uses direct `.transfer()` within the execution block because the 2300 gas limit prevents malicious fallback reentrancy.
+3.  **Math Precision:** 
+    - `uint256 fee = (msg.value * 2) / 100;` (Executes multiplication before division to prevent integer truncation).
+    - `uint256 sellerAmount = msg.value - fee;`
+4.  **Immutability:** Once emitted, the `PaymentReceived` log cannot be altered, forming the absolute ground truth for the backend node listener.
+
+================================================================================
+6. UML CLASS DIAGRAM (MERMAID SYNTAX)
+================================================================================
+```mermaid
+classDiagram
+    class User {
+        +int id
+        +string email
+        +role role
+        +login()
+    }
+    class SellerProfile {
+        +string store_name
+        +string wallet_address
+        +boolean is_approved
+    }
+    class AdminProfile {
+        +string wallet_address
+    }
+    class Product {
+        +int id
+        +decimal price
+        +int stock
+        +createProduct()
+    }
+    class Order {
+        +int id
+        +decimal total_amount
+        +enum status
+    }
+    class CryptoMarketPayment {
+        +payForOrder(orderId, seller, feeAddr)
+    }
+    User "1" -- "0..1" SellerProfile
+    User "1" -- "0..1" AdminProfile
+    SellerProfile "1" -- "0..*" Product
+    User "1" -- "0..*" Order
+    BlockchainService ..> CryptoMarketPayment : listens
+```
+
+================================================================================
+7. IMPLEMENTATION CHALLENGES & ENGINEERING SOLUTIONS
+================================================================================
+* CHALLENGE 1: Solidity PUSH0 Opcode incompatibility causing deployment failures on Ganache.
+  - CAUSE: Newer Solidity compilers (>= 0.8.20) default to the 'shanghai' EVM ruleset which introduces the PUSH0 opcode. Older or local nodes (like Ganache) do not recognize this opcode.
+  - SOLUTION: Modified `truffle-config.js` compiler settings to explicitly target `evmVersion: 'paris'`, ensuring byte-code compatibility across all local and testnet nodes.
+
+* CHALLENGE 2: Ethers.js Crashing on "Network does not support ENS" during local dev.
+  - CAUSE: In local environments (chainId 1337), if `ethers.js` attempts to resolve a malformed or empty `VITE_CONTRACT_ADDRESS` string from the `.env` file, it assumes it is an Ethereum Name Service (ENS) domain and attempts resolution, crashing the application.
+  - SOLUTION: Implemented strict regex `^0x[a-fA-F0-9]{40}$` validation checks for the contract address on the frontend before instantiating the contract object.
+
+* CHALLENGE 3: Frontend Multi-Part Image Handling breaking standard JSON payloads.
+  - CAUSE: Sending binary image files alongside JSON text fields (Product Name, Price) is not supported by standard `application/json` content types.
+  - SOLUTION: Refactored the React frontend to construct native `FormData` objects. Configured `Multer` on the Express backend to intercept `multipart/form-data`, extract the files to the `/uploads` directory, and attach the relative file paths to the `req.body` for database insertion.
+
+================================================================================
+8. DEPLOYMENT STRATEGY & CI/CD RECOMMENDATIONS
+================================================================================
+1.  **Frontend:** Compile via `vite build`. Deploy static assets to Vercel, Netlify, or AWS S3 + CloudFront.
+2.  **Backend:** Containerize using Docker (`node:18-alpine`). Deploy to AWS ECS, Heroku, or DigitalOcean Droplets. Ensure `/uploads` is mapped to a persistent volume (or rewrite to use AWS S3/Pinata API).
+3.  **Database:** Managed RDS instances (Amazon RDS for MySQL or PlanetScale) for automated backups and scaling.
+4.  **Smart Contract:** 
+    - Testnet Phase: Deploy to Sepolia via Alchemy/Infura RPC.
+    - Mainnet Phase: Deploy to Ethereum Mainnet or Layer 2s (Arbitrum/Optimism) using Truffle/Hardhat deployment pipelines. Verify contract on Etherscan automatically.
+
+================================================================================
+9. SYSTEM PREREQUISITES (LOCAL REPLICATION)
+================================================================================
+- Node.js >= 18.x
+- MariaDB >= 10.4 or MySQL 8.0
+- Browser with MetaMask Extension installed.
+- Ganache CLI or UI (Truffle Suite) running locally on `http://127.0.0.1:8545`.
+- Environment Network Ports: 5000 (Express Backend), 5173 (Vite Frontend).

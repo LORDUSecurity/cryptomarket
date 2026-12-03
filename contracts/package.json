@@ -1,0 +1,14 @@
+{
+  "name": "crypto-market-contracts",
+  "version": "1.0.0",
+  "description": "Smart contracts for CryptoMarket MVP",
+  "scripts": {
+    "compile": "truffle compile",
+    "deploy": "truffle migrate --network development",
+    "test": "truffle test"
+  },
+  "dependencies": {
+    "ethers": "^6.8.0",
+    "solc": "^0.8.21"
+  }
+}
